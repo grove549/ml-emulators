@@ -26,7 +26,7 @@ display class and audio class are selected at runtime from a 34-model table.
 
 ### 1. 下载哪个包
 
-Release: **v1.2.0**
+Release: **v2026.12.02**
 
 每个 zip 内已经放好短文件名：
 
@@ -39,9 +39,9 @@ INSTALL-en.txt
 
 | 变体 | 下载 | 适用机型 |
 |---|---|---|
-| FULL | [`ml-emulators-full-v1.2.0.zip`](https://github.com/grove549/ml-emulators/releases/download/v1.2.0/ml-emulators-full-v1.2.0.zip) | 100D 1100D 500D 550D 5D2 5D3 600D 60D 650D 6D 700D 70D EOSM |
-| NO_AUDIO | [`ml-emulators-noaudio-v1.2.0.zip`](https://github.com/grove549/ml-emulators/releases/download/v1.2.0/ml-emulators-noaudio-v1.2.0.zip) | 200D 50D 6D2 750D 7D2 80D 850D M50 R R5 SX70 SX740 |
-| NO_AUDIO + NO_PALETTE | [`ml-emulators-noaudio-nopal-v1.2.0.zip`](https://github.com/grove549/ml-emulators/releases/download/v1.2.0/ml-emulators-noaudio-nopal-v1.2.0.zip) | 5D4 77D M6II RP |
+| FULL | [`ml-emulators-full-v2026.12.02.zip`](https://github.com/grove549/ml-emulators/releases/download/v2026.12.02/ml-emulators-full-v2026.12.02.zip) | 100D 1100D 500D 550D 5D2 5D3 600D 60D 650D 6D 700D 70D EOSM |
+| NO_AUDIO | [`ml-emulators-noaudio-v2026.12.02.zip`](https://github.com/grove549/ml-emulators/releases/download/v2026.12.02/ml-emulators-noaudio-v2026.12.02.zip) | 200D 50D 6D2 750D 7D2 80D 850D M50 R R5 SX70 SX740 |
+| NO_AUDIO + NO_PALETTE | [`ml-emulators-noaudio-nopal-v2026.12.02.zip`](https://github.com/grove549/ml-emulators/releases/download/v2026.12.02/ml-emulators-noaudio-nopal-v2026.12.02.zip) | 5D4 77D M6II RP |
 
 暂不适配：
 
@@ -171,7 +171,7 @@ build/nes.mo
 
 ### 1. Which package
 
-Release: **v1.2.0**
+Release: **v2026.12.02**
 
 Each zip already contains short module filenames:
 
@@ -184,9 +184,9 @@ INSTALL-en.txt
 
 | Variant | Download | Cameras |
 |---|---|---|
-| FULL | [`ml-emulators-full-v1.2.0.zip`](https://github.com/grove549/ml-emulators/releases/download/v1.2.0/ml-emulators-full-v1.2.0.zip) | 100D 1100D 500D 550D 5D2 5D3 600D 60D 650D 6D 700D 70D EOSM |
-| NO_AUDIO | [`ml-emulators-noaudio-v1.2.0.zip`](https://github.com/grove549/ml-emulators/releases/download/v1.2.0/ml-emulators-noaudio-v1.2.0.zip) | 200D 50D 6D2 750D 7D2 80D 850D M50 R R5 SX70 SX740 |
-| NO_AUDIO + NO_PALETTE | [`ml-emulators-noaudio-nopal-v1.2.0.zip`](https://github.com/grove549/ml-emulators/releases/download/v1.2.0/ml-emulators-noaudio-nopal-v1.2.0.zip) | 5D4 77D M6II RP |
+| FULL | [`ml-emulators-full-v2026.12.02.zip`](https://github.com/grove549/ml-emulators/releases/download/v2026.12.02/ml-emulators-full-v2026.12.02.zip) | 100D 1100D 500D 550D 5D2 5D3 600D 60D 650D 6D 700D 70D EOSM |
+| NO_AUDIO | [`ml-emulators-noaudio-v2026.12.02.zip`](https://github.com/grove549/ml-emulators/releases/download/v2026.12.02/ml-emulators-noaudio-v2026.12.02.zip) | 200D 50D 6D2 750D 7D2 80D 850D M50 R R5 SX70 SX740 |
+| NO_AUDIO + NO_PALETTE | [`ml-emulators-noaudio-nopal-v2026.12.02.zip`](https://github.com/grove549/ml-emulators/releases/download/v2026.12.02/ml-emulators-noaudio-nopal-v2026.12.02.zip) | 5D4 77D M6II RP |
 
 Not adapted yet:
 
