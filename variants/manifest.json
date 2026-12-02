@@ -1,0 +1,32 @@
+[
+  {
+    "file": "gb\\gb_full.mo",
+    "size": 106964,
+    "sha256": "C4D4F8A657028D6E1C27373F4A72C63B7C88851C6691273D9799718F8EEC8C23"
+  },
+  {
+    "file": "gb\\gb_noaudio_nopal.mo",
+    "size": 104636,
+    "sha256": "7222A3CE0AD887478769CA781346D1F19D96B25656BC7A679269F72B282A3C04"
+  },
+  {
+    "file": "gb\\gb_noaudio.mo",
+    "size": 105272,
+    "sha256": "64F6B4B0A66EDA76183A3FF4D91A241B5D7137A17CD4848A7ECDDA394B7A38EF"
+  },
+  {
+    "file": "nes\\nes_full.mo",
+    "size": 445988,
+    "sha256": "3A285F487DF9BA68CC9073004EACF5D4E34C80BE9580F6625F806481CF870AA3"
+  },
+  {
+    "file": "nes\\nes_noaudio_nopal.mo",
+    "size": 443536,
+    "sha256": "291163A2489CA0A3AA2BF94BF9D9FA858EA02D06D6E99D14F90713EB743208CC"
+  },
+  {
+    "file": "nes\\nes_noaudio.mo",
+    "size": 444312,
+    "sha256": "35CDD2E16A01BBDFDDEDCD6000869480344C21858D315FCCB90AE7B30024ADDB"
+  }
+]
