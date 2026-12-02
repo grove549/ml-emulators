@@ -1,4 +1,4 @@
-# GB6D / NES6D 机型适配列表
+# ML Emulators 机型适配列表
 
 依据：`ChaseChanCN/magiclantern` Releases v2026-10-04 � 30 � `.sym`�
 � `dist/packages/<model>/gb.mo`、`nes.mo` 做未定义符号�查�
