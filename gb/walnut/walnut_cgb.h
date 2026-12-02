@@ -478,11 +478,11 @@ void __gb_step_cpu_x(struct gb_s *gb);
 
 static inline uint16_t bgr555_to_rgb565BE_accurate(uint16_t c)
 {
-	uint16_t r = c & 0x001F;        // bits 4â€“0
-	uint16_t g = (c >> 5) & 0x001F;        // bits 9â€“5
-	uint16_t b = (c >> 10) & 0x001F;        // bits 14â€“10
+	uint16_t r = c & 0x001F;        // bits 4â€0
+	uint16_t g = (c >> 5) & 0x001F;        // bits 9â€5
+	uint16_t b = (c >> 10) & 0x001F;        // bits 14â€10
 
-	g = (g << 1) | (g >> 4);                // 5 â†’ 6-bit expansion
+	g = (g << 1) | (g >> 4);                // 5 â† 6-bit expansion
 
 	uint16_t tempRGB565 = (r << 11) | (g << 5) | b;
     	return (tempRGB565 << 8) | (tempRGB565 >> 8); // swap bytes
@@ -490,18 +490,18 @@ static inline uint16_t bgr555_to_rgb565BE_accurate(uint16_t c)
 
 static inline uint16_t bgr555_to_rgb565_accurate(uint16_t c)
 {
-	uint16_t r = c & 0x001F;        // bits 4â€“0
-	uint16_t g = (c >> 5) & 0x001F;        // bits 9â€“5
-	uint16_t b = (c >> 10) & 0x001F;        // bits 14â€“10
+	uint16_t r = c & 0x001F;        // bits 4â€0
+	uint16_t g = (c >> 5) & 0x001F;        // bits 9â€5
+	uint16_t b = (c >> 10) & 0x001F;        // bits 14â€10
 
-	g = (g << 1) | (g >> 4);                // 5 â†’ 6-bit expansion
+	g = (g << 1) | (g >> 4);                // 5 â† 6-bit expansion
 
 	return (r << 11) | (g << 5) | b;
 }
 
 static inline uint16_t bgr555_to_rgb565_fast(uint16_t c)
 {
-    return ((c & 0x7C00) >> 10) | ((c & 0x03E0) << 1) | ((c & 0x001F) << 11); // Green â†’ middle 6 bits (shift left by 1), loose 1.56% brightness fidelity loss on the green channel in exchange for faster conversion, can replace with more accurate conversion if desired - this is faster but may cause issues for gamma filters
+    return ((c & 0x7C00) >> 10) | ((c & 0x03E0) << 1) | ((c & 0x001F) << 11); // Green â† middle 6 bits (shift left by 1), loose 1.56% brightness fidelity loss on the green channel in exchange for faster conversion, can replace with more accurate conversion if desired - this is faster but may cause issues for gamma filters
 }
 
 struct cpu_registers_s
@@ -735,6 +735,7 @@ struct gb_s
 	struct
 	{
 		bool gb_halt	: 1;
+		bool halt_bug	: 1;
 		bool gb_ime	: 1;
 		/* gb_frame is set when 0.016742706298828125 seconds have
 		 * passed. It is likely that a new frame has been drawn since
@@ -933,7 +934,7 @@ uint16_t __gb_read16(struct gb_s *gb, uint16_t addr)
         case 0x3:
             return gb->gb_rom_read_16bit(gb, addr);
 
-        // --- Switchable ROM banks (0x4000â€“0x7FFF)
+        // --- Switchable ROM banks (0x4000â€0x7FFF)
         case 0x4:
         case 0x5:
         case 0x6:
@@ -943,7 +944,7 @@ uint16_t __gb_read16(struct gb_s *gb, uint16_t addr)
             return gb->gb_rom_read_16bit(gb, addr + bank_offset);
         }
 
-        // --- VRAM (0x8000â€“0x9FFF)
+        // --- VRAM (0x8000â€0x9FFF)
         case 0x8:
         case 0x9:
         {
@@ -963,7 +964,7 @@ uint16_t __gb_read16(struct gb_s *gb, uint16_t addr)
             return vram_base[0]; // last byte fallback
         }
 
-        // --- External RAM / RTC (0xA000â€“0xBFFF)
+        // --- External RAM / RTC (0xA000â€0xBFFF)
         case 0xA:
         case 0xB:
             if (gb->mbc == 3 && gb->cart_ram_bank >= 0x08)
@@ -984,7 +985,7 @@ uint16_t __gb_read16(struct gb_s *gb, uint16_t addr)
             }
             return 0xFFFF;
 
-        // --- Work RAM (0xC000â€“0xDFFF)
+        // --- Work RAM (0xC000â€0xDFFF)
         case 0xC:
         case 0xD:
         {
@@ -1002,7 +1003,7 @@ uint16_t __gb_read16(struct gb_s *gb, uint16_t addr)
                 return (uint16_t)wram_ptr[0] | ((uint16_t)wram_ptr[1] << 8);
         }
 
-        // --- Echo RAM (0xE000â€“0xFDFF)
+        // --- Echo RAM (0xE000â€0xFDFF)
         case 0xE:
         {
             uint8_t *echo_ptr = &gb->wram[addr - ECHO_ADDR];
@@ -1012,7 +1013,7 @@ uint16_t __gb_read16(struct gb_s *gb, uint16_t addr)
                 return (uint16_t)echo_ptr[0] | ((uint16_t)echo_ptr[1] << 8);
         }
 
-        // --- OAM / HRAM / IO (0xFE00â€“0xFFFF)
+        // --- OAM / HRAM / IO (0xFE00â€0xFFFF)
         case 0xF:
             if (addr < 0xFEA0)
             {
@@ -1064,7 +1065,7 @@ uint16_t __gb_read16(struct gb_s *gb, uint16_t addr)
         case 0x3:
             return gb->gb_rom_read_16bit(gb,addr);
 
-        // --- Switchable ROM banks (0x4000â€“0x7FFF)
+        // --- Switchable ROM banks (0x4000â€0x7FFF)
         case 0x4:
         case 0x5:
         case 0x6:
@@ -1074,7 +1075,7 @@ uint16_t __gb_read16(struct gb_s *gb, uint16_t addr)
             return gb->gb_rom_read_16bit(gb,addr + bank_offset);
         }
 
-        // --- VRAM (0x8000â€“0x9FFF)
+        // --- VRAM (0x8000â€0x9FFF)
         case 0x8:
         case 0x9:
 #if WALNUT_FULL_GBC_SUPPORT
@@ -1089,7 +1090,7 @@ uint16_t __gb_read16(struct gb_s *gb, uint16_t addr)
                 return gb->vram[addr - VRAM_ADDR];
 #endif
 
-        // --- External RAM / RTC (0xA000â€“0xBFFF)
+        // --- External RAM / RTC (0xA000â€0xBFFF)
         case 0xA:
         case 0xB:
             if (gb->mbc == 3 && gb->cart_ram_bank >= 0x08)
@@ -1118,7 +1119,7 @@ uint16_t __gb_read16(struct gb_s *gb, uint16_t addr)
             }
             return 0xFFFF;
 
-        // --- Work RAM (0xC000â€“0xDFFF)
+        // --- Work RAM (0xC000â€0xDFFF)
         case 0xC:
         case 0xD:
 #if WALNUT_FULL_GBC_SUPPORT
@@ -1127,15 +1128,15 @@ uint16_t __gb_read16(struct gb_s *gb, uint16_t addr)
 #endif
             return *(uint16_t *)&gb->wram[addr - WRAM_0_ADDR];
 
-        // --- Echo RAM (0xE000â€“0xFDFF)
+        // --- Echo RAM (0xE000â€0xFDFF)
         case 0xE:
             return *(uint16_t *)&gb->wram[addr - ECHO_ADDR];
 
-        // --- OAM (0xFE00â€“0xFE9F)
+        // --- OAM (0xFE00â€0xFE9F)
         case 0xF:
             if (addr < 0xFEA0)
                 return *(uint16_t *)&gb->oam[addr - OAM_ADDR];
-            // --- HRAM / IO (0xFF00â€“0xFFFF)
+            // --- HRAM / IO (0xFF00â€0xFFFF)
             else if (addr >= IO_ADDR)
             {
                 // Some registers are not contiguous, must combine manually
@@ -1382,7 +1383,7 @@ uint32_t __gb_read32(struct gb_s *gb, uint16_t addr)
         case 0x3:
             return gb->gb_rom_read_32bit(gb,addr);
 
-        // --- Switchable ROM banks (0x4000â€“0x7FFF)
+        // --- Switchable ROM banks (0x4000â€0x7FFF)
         case 0x4:
         case 0x5:
         case 0x6:
@@ -1392,7 +1393,7 @@ uint32_t __gb_read32(struct gb_s *gb, uint16_t addr)
             return gb->gb_rom_read_32bit(gb,addr + bank_offset);
         }
 
-        // --- VRAM (0x8000â€“0x9FFF)
+        // --- VRAM (0x8000â€0x9FFF)
         case 0x8:
         case 0x9:
 #if WALNUT_FULL_GBC_SUPPORT
@@ -1407,7 +1408,7 @@ uint32_t __gb_read32(struct gb_s *gb, uint16_t addr)
                 return *(uint16_t *)&gb->vram[addr - VRAM_ADDR];
 #endif
 
-        // --- External RAM / RTC (0xA000â€“0xBFFF)
+        // --- External RAM / RTC (0xA000â€0xBFFF)
         case 0xA:
         case 0xB:
             if (gb->mbc == 3 && gb->cart_ram_bank >= 0x08)
@@ -1443,7 +1444,7 @@ uint32_t __gb_read32(struct gb_s *gb, uint16_t addr)
             }
             return 0xFFFFFFFF;
 
-        // --- Work RAM (0xC000â€“0xDFFF)
+        // --- Work RAM (0xC000â€0xDFFF)
         case 0xC:
         case 0xD:
 #if WALNUT_FULL_GBC_SUPPORT
@@ -1452,7 +1453,7 @@ uint32_t __gb_read32(struct gb_s *gb, uint16_t addr)
 #endif
             return *(uint32_t *)&gb->wram[addr - WRAM_0_ADDR];
 
-        // --- Echo RAM (0xE000â€“0xFDFF)
+        // --- Echo RAM (0xE000â€0xFDFF)
         case 0xE:
             return *(uint32_t *)&gb->wram[addr - ECHO_ADDR];
 
@@ -4081,8 +4082,18 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	{
 		int_fast16_t halt_cycles = INT_FAST16_MAX;
 
-		/* TODO: Emulate HALT bug? */
-		gb->gb_halt = true;
+		/* HALT bug: with IME clear and a pending enabled interrupt, the
+		 * CPU does not halt and the next opcode is fetched twice. */
+		if (!gb->gb_ime &&
+		    (gb->hram_io[IO_IF] & gb->hram_io[IO_IE] & ANY_INTR))
+		{
+			gb->gb_halt = false;
+			gb->halt_bug = true;
+		}
+		else
+		{
+			gb->gb_halt = true;
+		}
 
 		if(gb->hram_io[IO_SC] & SERIAL_SC_TX_START)
 		{
@@ -5513,8 +5524,11 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 		break;
 	}
 	// at this point opcode always has the next instruction but pc hasn't yet been incremented so we increment here collectively for all cases
-	// that can lead us to this point.
-	gb->cpu_reg.pc.reg++;
+	// that can lead us to this point.  The HALT bug skips this increment once.
+	if (gb->halt_bug)
+		gb->halt_bug = false;
+	else
+		gb->cpu_reg.pc.reg++;
 	inst_cycles = op_cycles[opcode];
 	/* Execute opcode */
 	switch(opcode)
@@ -6149,8 +6163,18 @@ static inline void __gb_step_cpu(struct gb_s *gb)
 	{
 		int_fast16_t halt_cycles = INT_FAST16_MAX;
 
-		/* TODO: Emulate HALT bug? */
-		gb->gb_halt = true;
+		/* HALT bug: with IME clear and a pending enabled interrupt, the
+		 * CPU does not halt and the next opcode is fetched twice. */
+		if (!gb->gb_ime &&
+		    (gb->hram_io[IO_IF] & gb->hram_io[IO_IE] & ANY_INTR))
+		{
+			gb->gb_halt = false;
+			gb->halt_bug = true;
+		}
+		else
+		{
+			gb->gb_halt = true;
+		}
 
 		if(gb->hram_io[IO_SC] & SERIAL_SC_TX_START)
 		{
@@ -8662,8 +8686,18 @@ void __gb_step_cpu_x(struct gb_s *gb)
 	{
 		int_fast16_t halt_cycles = INT_FAST16_MAX;
 
-		/* TODO: Emulate HALT bug? */
-		gb->gb_halt = true;
+		/* HALT bug: with IME clear and a pending enabled interrupt, the
+		 * CPU does not halt and the next opcode is fetched twice. */
+		if (!gb->gb_ime &&
+		    (gb->hram_io[IO_IF] & gb->hram_io[IO_IE] & ANY_INTR))
+		{
+			gb->gb_halt = false;
+			gb->halt_bug = true;
+		}
+		else
+		{
+			gb->gb_halt = true;
+		}
 
 		if(gb->hram_io[IO_SC] & SERIAL_SC_TX_START)
 		{
@@ -9910,6 +9944,7 @@ void __gb_step_cpu_x(struct gb_s *gb)
 #undef WGB_GET_ARITH
 #undef WGB_GET_ZERO
 #endif //WALNUT_GB_H
+
 
 
 

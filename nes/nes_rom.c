@@ -7,40 +7,40 @@
 
 #include "nes_rom.h"
 
-static int nes550d_ascii_lower(int c)
+static int nes6d_ascii_lower(int c)
 {
     return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c;
 }
 
-static int nes550d_name_compare(const char *a, const char *b)
+static int nes6d_name_compare(const char *a, const char *b)
 {
     while (*a && *b)
     {
-        int difference = nes550d_ascii_lower(*a) - nes550d_ascii_lower(*b);
+        int difference = nes6d_ascii_lower(*a) - nes6d_ascii_lower(*b);
         if (difference)
             return difference;
         a++;
         b++;
     }
-    return nes550d_ascii_lower(*a) - nes550d_ascii_lower(*b);
+    return nes6d_ascii_lower(*a) - nes6d_ascii_lower(*b);
 }
 
-static int nes550d_has_extension(const char *name)
+static int nes6d_has_extension(const char *name)
 {
     unsigned int length = strlen(name);
     return length > 4 && name[length - 4] == '.' &&
-           nes550d_ascii_lower(name[length - 3]) == 'n' &&
-           nes550d_ascii_lower(name[length - 2]) == 'e' &&
-           nes550d_ascii_lower(name[length - 1]) == 's';
+           nes6d_ascii_lower(name[length - 3]) == 'n' &&
+           nes6d_ascii_lower(name[length - 2]) == 'e' &&
+           nes6d_ascii_lower(name[length - 1]) == 's';
 }
 
-int nes550d_rom_make_path(char *path, unsigned int size, const char *name)
+int nes6d_rom_make_path(char *path, unsigned int size, const char *name)
 {
-    int length = snprintf(path, size, "%s%s", NES550D_ROM_DIRECTORY, name);
+    int length = snprintf(path, size, "%s%s", NES6D_ROM_DIRECTORY, name);
     return length >= 0 && (unsigned int)length < size;
 }
 
-int nes550d_rom_validate_ines(const char *path)
+int nes6d_rom_validate_ines(const char *path)
 {
     unsigned char header[16];
     FILE *file = FIO_OpenFile(path, O_RDONLY | O_SYNC);
@@ -57,29 +57,29 @@ int nes550d_rom_validate_ines(const char *path)
            (header[4] != 0 || header[5] != 0);
 }
 
-unsigned int nes550d_rom_name_id(const char *name)
+unsigned int nes6d_rom_name_id(const char *name)
 {
     unsigned int hash = 2166136261u;
     while (*name)
     {
-        hash ^= (unsigned int)nes550d_ascii_lower((unsigned char)*name++);
+        hash ^= (unsigned int)nes6d_ascii_lower((unsigned char)*name++);
         hash *= 16777619u;
     }
     return hash ? hash : 1;
 }
 
-int nes550d_rom_find_id(const struct nes550d_rom_list *list, unsigned int id)
+int nes6d_rom_find_id(const struct nes6d_rom_list *list, unsigned int id)
 {
     int i;
     if (!id)
         return list->count ? 0 : -1;
     for (i = 0; i < list->count; i++)
-        if (nes550d_rom_name_id(list->names[i]) == id)
+        if (nes6d_rom_name_id(list->names[i]) == id)
             return i;
     return -1;
 }
 
-int nes550d_rom_scan(struct nes550d_rom_list *list)
+int nes6d_rom_scan(struct nes6d_rom_list *list)
 {
     struct fio_file *file;
     struct fio_dirent *dirent;
@@ -91,7 +91,7 @@ int nes550d_rom_scan(struct nes550d_rom_list *list)
     if (!file)
         return -1;
 
-    dirent = FIO_FindFirstEx(NES550D_ROM_DIRECTORY, file);
+    dirent = FIO_FindFirstEx(NES6D_ROM_DIRECTORY, file);
     if (!IS_ERROR(dirent))
     {
         list->directory_found = 1;
@@ -100,15 +100,15 @@ int nes550d_rom_scan(struct nes550d_rom_list *list)
             struct file_info info = convert_fio_file_info(file);
             char path[FIO_MAX_PATH_LENGTH];
             if (!info.name[0] || (info.mode & ATTR_DIRECTORY) ||
-                !nes550d_has_extension(info.name) ||
-                !nes550d_rom_make_path(path, sizeof(path), info.name) ||
-                !nes550d_rom_validate_ines(path))
+                !nes6d_has_extension(info.name) ||
+                !nes6d_rom_make_path(path, sizeof(path), info.name) ||
+                !nes6d_rom_validate_ines(path))
                 continue;
             snprintf(list->names[list->count], sizeof(list->names[0]),
                      "%s", info.name);
             list->count++;
         }
-        while (list->count < NES550D_MAX_ROMS &&
+        while (list->count < NES6D_MAX_ROMS &&
                FIO_FindNextEx(dirent, file) == 0);
         FIO_FindClose(dirent);
     }
@@ -116,7 +116,7 @@ int nes550d_rom_scan(struct nes550d_rom_list *list)
 
     for (i = 0; i < list->count - 1; i++)
         for (j = i + 1; j < list->count; j++)
-            if (nes550d_name_compare(list->names[i], list->names[j]) > 0)
+            if (nes6d_name_compare(list->names[i], list->names[j]) > 0)
             {
                 char temporary[FIO_MAX_PATH_LENGTH];
                 memcpy(temporary, list->names[i], sizeof(temporary));
@@ -125,3 +125,4 @@ int nes550d_rom_scan(struct nes550d_rom_list *list)
             }
     return list->count;
 }
+

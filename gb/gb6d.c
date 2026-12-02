@@ -17,6 +17,7 @@
 #include "gb_rom.h"
 #define GB6D_CONFIG_DEFINE
 #include "gb_config.h"
+#include "gb_keymap_table.h"
 
 #define GB6D_SCREEN_W 720
 #define GB6D_SCREEN_H 480
@@ -53,6 +54,7 @@ static struct gb6d_rom_list gb_roms;
 static int gb_roms_scanned;
 static char gb_requested_rom[FIO_MAX_PATH_LENGTH];
 static char gb_requested_name[FIO_MAX_PATH_LENGTH];
+static char gb_save_path[FIO_MAX_PATH_LENGTH];
 static uint32_t gb_saved_palette[256];
 static int gb_palette_saved;
 static int gb_video_started;
@@ -78,6 +80,11 @@ static uint32_t gb_rgb_to_yuv(int red, int green, int blue)
            ((uint32_t)(u & 0xff) << 8) | (uint32_t)(v & 0xff);
 }
 
+#ifdef GB6D_NO_PALETTE
+static void gb_save_palette(void) { }
+static void gb_restore_palette(void) { }
+static void gb_install_palette(void) { }
+#else
 static void gb_save_palette(void)
 {
     int i;
@@ -113,6 +120,8 @@ static void gb_install_palette(void)
         EngDrvOut(LCD_Palette[i * 3 + 0x300], color);
     }
 }
+
+#endif /* GB6D_NO_PALETTE */
 
 static void gb_clear_screen(void)
 {
@@ -180,6 +189,58 @@ static void gb_draw_frame(void)
                        row, 480);
         }
     }
+}
+
+static void gb_log(const char *text);
+
+static void gb_make_save_path(void)
+{
+    char *dot;
+    snprintf(gb_save_path, sizeof(gb_save_path), "%s", gb_requested_rom);
+    dot = strrchr(gb_save_path, '.');
+    if (dot && dot > gb_save_path)
+        strcpy(dot, ".sav");
+    else
+    {
+        size_t len = strlen(gb_save_path);
+        if (len + 4 < sizeof(gb_save_path))
+            memcpy(gb_save_path + len, ".sav", 5);
+    }
+}
+
+static void gb_load_battery(void)
+{
+    FILE *file;
+    uint32_t size = 0;
+    uint32_t want;
+    if (!gb6d_core_battery_present())
+        return;
+    gb_make_save_path();
+    if (FIO_GetFileSize(gb_save_path, &size) != 0 || !size)
+        return;
+    file = FIO_OpenFile(gb_save_path, O_RDONLY | O_SYNC);
+    if (!file)
+        return;
+    want = gb6d_core_cart_ram_size();
+    if (size < want)
+        want = size;
+    FIO_ReadFile(file, gb6d_core_cart_ram(), want);
+    FIO_CloseFile(file);
+    gb_log("GB6D save loaded\n");
+}
+
+static void gb_save_battery(void)
+{
+    FILE *file;
+    if (!gb6d_core_battery_present())
+        return;
+    gb_make_save_path();
+    file = FIO_CreateFile(gb_save_path);
+    if (!file)
+        return;
+    FIO_WriteFile(file, gb6d_core_cart_ram(), gb6d_core_cart_ram_size());
+    FIO_CloseFile(file);
+    gb_log("GB6D save written\n");
 }
 
 static void gb_log(const char *text)
@@ -293,59 +354,86 @@ static void gb_process_input(void)
     }
 }
 
-#define GB_PRESS_UP         0x2e
-#define GB_PRESS_UP_RIGHT   0x2f
-#define GB_PRESS_RIGHT      0x30
-#define GB_PRESS_DOWN_RIGHT 0x31
-#define GB_PRESS_DOWN       0x32
-#define GB_PRESS_LEFT       0x34
-#define GB_PRESS_UP_LEFT    0x35
-#define GB_PRESS_DOWN_LEFT  0x1c
-#define GB_UNPRESS_UDLR     0x36
-#define GB_PRESS_SET        0x04
-#define GB_RELEASE_SET      0x05
-#define GB_MENU             0x06
-#define GB_INFO             0x07
-#define GB_PLAY             0x0b
-#define GB_PRESS_ZOOM_IN    0x12
-#define GB_UNPRESS_ZOOM_IN  0x13
-#define GB_Q                0x1d
+static const struct gb_key_model *gb_keys;
+
+int gb6d_platform_audio_legacy_init(void)
+{
+    return gb_keys && gb_keys->audio_class == 1;
+}
+
+int gb6d_platform_display_class(void)
+{
+    return gb_keys ? gb_keys->display_class : 0;
+}
+
+int gb6d_platform_volume_max(void)
+{
+    int v = gb_keys ? gb_keys->asif_max_vol : 0;
+    return v > 0 ? v : 10;
+}
+
+static void gb_keys_init(void)
+{
+    unsigned int i;
+    for (i = 0; i < GB_KEY_MODEL_COUNT; i++)
+    {
+        if (is_camera(gb_key_models[i].model, "*"))
+        {
+            gb_keys = &gb_key_models[i];
+            return;
+        }
+    }
+    for (i = 0; i < GB_KEY_MODEL_COUNT; i++)
+    {
+        if (strcmp(gb_key_models[i].model, "6D") == 0)
+        {
+            gb_keys = &gb_key_models[i];
+            return;
+        }
+    }
+    gb_keys = &gb_key_models[0];
+}
 
 static unsigned int gb_keypress_raw(unsigned int context)
 {
     struct event *event = (struct event *)(uintptr_t)context;
     unsigned int key;
-    if (!gb_running || !event) return 1;
+    const struct gb_key_model *k = gb_keys;
+    if (!gb_running || !event || !k) return 1;
     if (event->type != 0) return 1;
     key = event->param;
-    switch (key)
+    if (k->up && key == k->up) { gb_set_directions(0x01); return 0; }
+    if (k->down && key == k->down) { gb_set_directions(0x02); return 0; }
+    if (k->left && key == k->left) { gb_set_directions(0x04); return 0; }
+    if (k->right && key == k->right) { gb_set_directions(0x08); return 0; }
+    if (k->up_left && key == k->up_left) { gb_set_directions(0x01 | 0x04); return 0; }
+    if (k->up_right && key == k->up_right) { gb_set_directions(0x01 | 0x08); return 0; }
+    if (k->down_left && key == k->down_left) { gb_set_directions(0x02 | 0x04); return 0; }
+    if (k->down_right && key == k->down_right) { gb_set_directions(0x02 | 0x08); return 0; }
+    if (k->unpress_udlr && key == k->unpress_udlr) { gb_release_directions(); return 0; }
+    if (k->press_set && key == k->press_set) { gb_queue_input(GB6D_BUTTON_A, 1); return 0; }
+    if (k->release_set && key == k->release_set)
     {
-        case GB_PRESS_UP: gb_set_directions(0x01); return 0;
-        case GB_PRESS_DOWN: gb_set_directions(0x02); return 0;
-        case GB_PRESS_LEFT: gb_set_directions(0x04); return 0;
-        case GB_PRESS_RIGHT: gb_set_directions(0x08); return 0;
-        case GB_PRESS_UP_LEFT: gb_set_directions(0x01 | 0x04); return 0;
-        case GB_PRESS_UP_RIGHT: gb_set_directions(0x01 | 0x08); return 0;
-        case GB_PRESS_DOWN_LEFT: gb_set_directions(0x02 | 0x04); return 0;
-        case GB_PRESS_DOWN_RIGHT: gb_set_directions(0x02 | 0x08); return 0;
-        case GB_UNPRESS_UDLR: gb_release_directions(); return 0;
-        case GB_PRESS_SET: gb_queue_input(GB6D_BUTTON_A, 1); return 0;
-        case GB_RELEASE_SET: gb_queue_input(GB6D_BUTTON_A, 0); return 0;
-        case GB_PLAY: gb_pulse_input(GB6D_BUTTON_B, 140); return 0;
-        case GB_PRESS_ZOOM_IN:
-            gb_release_at[GB6D_BUTTON_B] = 0;
-            gb_queue_input(GB6D_BUTTON_B, 1);
-            return 0;
-        case GB_UNPRESS_ZOOM_IN:
-            gb_queue_input(GB6D_BUTTON_B, 0);
-            return 0;
-        case GB_INFO: gb_pulse_input(GB6D_BUTTON_SELECT, 300); return 0;
-        case GB_MENU: gb_pulse_input(GB6D_BUTTON_START, 400); return 0;
-        case GB_Q:
-            gb_running = 0;
-            return 0;
-        default: return 1;
+        if (gb_button_state[GB6D_BUTTON_A])
+        {
+            uint32_t now = (uint32_t)get_ms_clock();
+            if (!gb_release_at[GB6D_BUTTON_A])
+                gb_release_at[GB6D_BUTTON_A] = now + 80;
+        }
+        return 0;
     }
+    if (k->play && key == k->play) { gb_pulse_input(GB6D_BUTTON_B, 140); return 0; }
+    if (k->zoom_in && key == k->zoom_in)
+    {
+        gb_release_at[GB6D_BUTTON_B] = 0;
+        gb_queue_input(GB6D_BUTTON_B, 1);
+        return 0;
+    }
+    if (k->zoom_out && key == k->zoom_out) { gb_queue_input(GB6D_BUTTON_B, 0); return 0; }
+    if (k->info && key == k->info) { gb_pulse_input(GB6D_BUTTON_SELECT, 300); return 0; }
+    if (k->menu && key == k->menu) { gb_pulse_input(GB6D_BUTTON_START, 400); return 0; }
+    if (k->q && key == k->q) { gb_running = 0; return 0; }
+    return 1;
 }
 
 static uint8_t *gb_load_rom(const char *path, unsigned int *size_out)
@@ -392,6 +480,7 @@ static void gb_task(void *arg)
     char perf[160];
     (void)arg;
 
+    gb_keys_init();
     gb_log("GB6D session start\n");
     rom_data = gb_load_rom(gb_requested_rom, &rom_size);
     if (!rom_data)
@@ -409,11 +498,13 @@ static void gb_task(void *arg)
         gb_task_active = 0;
         return;
     }
+    gb_load_battery();
     free(rom_data);
 
     gb_install_palette();
     clrscr();
     gb_clear_screen();
+    bmp_idle_copy(0, 1);
     menu_redraw_blocked = 1;
     gb_reset_input_queue();
     gb6d_core_set_frameskip(0);
@@ -457,7 +548,14 @@ static void gb_task(void *arg)
         mark = (uint32_t)get_ms_clock();
         drawn = (!skip_active || (gb_frames & 1) == 0);
         if (drawn)
-            gb_draw_frame();
+        {
+            /* Draw off-screen, then commit the completed frame.  Drawing
+             * directly into the displayed BMP tears while Canon scans it out. */
+            bmp_draw_to_idle(1);
+            BMP_LOCK(gb_draw_frame());
+            bmp_draw_to_idle(0);
+            BMP_LOCK(bmp_idle_copy(1, 0));
+        }
         elapsed = (uint32_t)get_ms_clock() - mark;
         display_total += elapsed;
         if (elapsed > display_peak) display_peak = elapsed;
@@ -511,8 +609,10 @@ static void gb_task(void *arg)
     }
     GB6D_AUDIO_ml_shutdown();
     gb_release_all();
+    gb_save_battery();
     gb6d_core_shutdown();
     gb_clear_screen();
+    bmp_draw_to_idle(0);
     gb_restore_palette();
     clrscr();
     menu_redraw_blocked = 0;
@@ -656,6 +756,7 @@ static struct menu_entry gb_menu[] =
 
 static unsigned int gb_init(void)
 {
+    gb_keys_init();
     gb_module_alive = 1;
     gb_running = 0;
     gb_task_active = 0;

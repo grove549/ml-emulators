@@ -27,6 +27,14 @@ $(BUILD_DIR)/walnut/minigb_apu.o: walnut/minigb_apu.c | $(BUILD_DIR)/walnut
 $(BUILD_DIR)/gb_core.o: CFLAGS += $(GB_OPT)
 $(BUILD_DIR)/gb6d.o: CFLAGS += $(GB_OPT) -mno-long-calls
 
+
+ifdef GB6D_NO_AUDIO
+CFLAGS += -DGB6D_NO_AUDIO
+endif
+ifdef GB6D_NO_PALETTE
+CFLAGS += -DGB6D_NO_PALETTE
+endif
+
 .DEFAULT_GOAL := $(BUILD_DIR)/module_complete
 
 

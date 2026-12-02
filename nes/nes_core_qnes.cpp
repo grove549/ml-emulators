@@ -189,6 +189,34 @@ extern "C" int nes6d_core_init(const uint8_t *rom_data,
     return 0;
 }
 
+extern "C" int nes6d_core_has_battery(void)
+{
+    return g_emu && g_emu->cart() && g_emu->has_battery_ram();
+}
+
+extern "C" int nes6d_core_save_battery(uint8_t *buffer, unsigned int capacity)
+{
+    Mem_Writer writer(buffer, (long)capacity, 0);
+    Auto_File_Writer auto_writer(writer);
+    const char *err;
+    if (!g_emu || !buffer || !capacity)
+        return -1;
+    err = g_emu->save_battery_ram(auto_writer);
+    return err ? -1 : (int)writer.size();
+}
+
+extern "C" int nes6d_core_load_battery(const uint8_t *buffer, unsigned int size)
+{
+    Mem_File_Reader reader(buffer, (long)size);
+    Auto_File_Reader auto_reader(reader);
+    const char *err;
+    if (!g_emu || !buffer || !size)
+        return -1;
+    err = g_emu->load_battery_ram(auto_reader);
+    return err ? -1 : 0;
+}
+
+
 extern "C" void nes6d_core_set_button(enum nes6d_button button,
                                         int pressed)
 {

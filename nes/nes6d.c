@@ -12,17 +12,12 @@
 #include <menu.h>
 #include <timer.h>
 
-struct nes6d_bmp_vram_info
-{
-    uint8_t *vram0;
-    uint32_t off_0x04;
-    uint8_t *vram2;
-};
-extern struct nes6d_bmp_vram_info bmp_vram_info[];
-
 #include "nes_core.h"
 #include "nes_audio_ml.h"
 #include "nes_rom.h"
+#include "gb_keymap_table.h"
+
+static void nes6d_keys_init(void);
 #define NES6D_CONFIG_DEFINE
 #include "nes_config.h"
 
@@ -42,6 +37,7 @@ extern struct nes6d_bmp_vram_info bmp_vram_info[];
 #define NES6D_VIEW_X 104
 #define NES6D_VIEW_W 512
 #define NES6D_QUEUE_SIZE 64
+#define NES6D_A_AUTO_RELEASE_MS 500
 #define NES6D_MAX_RENDER_GAP 8
 #define NES6D_LOG_PATH "ML/LOGS/NES6D.LOG"
 #define NES6D_RAW_LOG_PATH "ML/LOGS/NESRAW.LOG"
@@ -77,6 +73,9 @@ static unsigned char nes6d_dir_mask;
 static struct nes6d_rom_list nes6d_roms;
 static int nes6d_roms_scanned;
 static char nes6d_requested_rom[FIO_MAX_PATH_LENGTH];
+static char nes6d_save_path[FIO_MAX_PATH_LENGTH];
+#define NES6D_SAVE_MAX 8192
+static uint8_t nes6d_save_buf[NES6D_SAVE_MAX];
 static char nes6d_requested_name[FIO_MAX_PATH_LENGTH];
 static char nes6d_last_input[48] = "READY";
 static uint32_t nes6d_saved_palette[256];
@@ -86,6 +85,9 @@ static int nes6d_stretch_xmap_ready;
 static struct nes6d_raw_trace_entry
     nes6d_raw_trace[NES6D_RAW_TRACE_MAX];
 static volatile unsigned int nes6d_raw_trace_count;
+static int nes6d_generic_set_pending;
+static int nes6d_generic_set_committed;
+static uint32_t nes6d_generic_set_ms;
 static volatile unsigned int nes6d_raw_trace_dropped;
 static volatile unsigned int nes6d_stop_key;
 static volatile unsigned int nes6d_vsync_count;
@@ -93,9 +95,6 @@ static unsigned int nes6d_last_vsync;
 static int nes6d_vsync_seen;
 static int nes6d_frame_ready;
 static int nes6d_pace_phase;
-static uint8_t *nes6d_bmp_vram0_original;
-static uint8_t *nes6d_bmp_vram2_original;
-static int nes6d_bmp_flipped;
 static char nes6d_log_path[FIO_MAX_PATH_LENGTH] = NES6D_LOG_PATH;
 static char nes6d_raw_log_path[FIO_MAX_PATH_LENGTH] = NES6D_RAW_LOG_PATH;
 
@@ -153,6 +152,59 @@ static void nes6d_log(const char *message)
     FIO_SeekSkipFile(file, 0, SEEK_END);
     FIO_WriteFile(file, message, strlen(message));
     FIO_CloseFile(file);
+}
+
+static void nes6d_make_save_path(void)
+{
+    char *dot;
+    snprintf(nes6d_save_path, sizeof(nes6d_save_path), "%s", nes6d_requested_rom);
+    dot = strrchr(nes6d_save_path, '.');
+    if (dot && dot > nes6d_save_path)
+        strcpy(dot, ".SAV");
+    else
+    {
+        size_t len = strlen(nes6d_save_path);
+        if (len + 4 < sizeof(nes6d_save_path))
+            memcpy(nes6d_save_path + len, ".SAV", 5);
+    }
+}
+
+static void nes6d_load_battery(void)
+{
+    FILE *file;
+    uint32_t size = 0;
+    uint32_t got;
+
+    if (!nes6d_core_has_battery())
+        return;
+    nes6d_make_save_path();
+    if (FIO_GetFileSize(nes6d_save_path, &size) != 0 || !size)
+        return;
+    file = FIO_OpenFile(nes6d_save_path, O_RDWR | O_SYNC);
+    if (!file)
+        return;
+    got = FIO_ReadFile(file, nes6d_save_buf, sizeof(nes6d_save_buf));
+    FIO_CloseFile(file);
+    if (got && nes6d_core_load_battery(nes6d_save_buf, got) == 0)
+        nes6d_log("NES6D battery loaded\n");
+}
+
+static void nes6d_save_battery(void)
+{
+    FILE *file;
+    int size;
+    if (!nes6d_core_has_battery())
+        return;
+    size = nes6d_core_save_battery(nes6d_save_buf, sizeof(nes6d_save_buf));
+    if (size <= 0)
+        return;
+    nes6d_make_save_path();
+    file = FIO_CreateFile(nes6d_save_path);
+    if (!file)
+        return;
+    FIO_WriteFile(file, nes6d_save_buf, size);
+    FIO_CloseFile(file);
+    nes6d_log("NES6D battery written\n");
 }
 
 static void nes6d_log_reset(void)
@@ -346,6 +398,11 @@ static int nes6d_is_log_name(const char *name)
            nes6d_ascii_lower(name[length - 1]) == 'g';
 }
 
+#ifdef NES6D_NO_PALETTE
+static void nes6d_save_palette(void) { }
+static void nes6d_restore_palette(void) { }
+static void nes6d_install_palette(void) { }
+#else
 static void nes6d_save_palette(void)
 {
     int i;
@@ -410,6 +467,8 @@ static void nes6d_install_palette(void)
         EngDrvOut(LCD_Palette[i * 3 + 0x300], color);
     }
 }
+
+#endif /* NES6D_NO_PALETTE */
 
 static void nes6d_clear_screen(void)
 {
@@ -602,12 +661,29 @@ static void nes6d_process_input(void)
 {
     uint32_t now = (uint32_t)get_ms_clock();
     int i;
+
+    if (nes6d_generic_set_pending && !nes6d_generic_set_committed &&
+        (uint32_t)(now - nes6d_generic_set_ms) >= 10)
+    {
+        nes6d_generic_set_committed = 1;
+        nes6d_generic_set_pending = 0;
+        nes6d_button_state[NES6D_BUTTON_A] = 1;
+        nes6d_core_set_button(NES6D_BUTTON_A, 1);
+        /* fail-safe release if the UNPRESS_SET event is lost */
+        nes6d_release_at[NES6D_BUTTON_A] = now + 3000;
+    }
     for (i = 0; i < NES6D_BUTTON_COUNT; i++)
         if (nes6d_release_at[i] &&
             (int32_t)(now - nes6d_release_at[i]) >= 0)
         {
             nes6d_release_at[i] = 0;
-            nes6d_queue_input((enum nes6d_button)i, 0);
+            if (i == NES6D_BUTTON_A)
+            {
+                nes6d_button_state[i] = 0;
+                nes6d_core_set_button((enum nes6d_button)i, 0);
+            }
+            else
+                nes6d_queue_input((enum nes6d_button)i, 0);
         }
 
     while (nes6d_queue_read != nes6d_queue_write)
@@ -776,15 +852,14 @@ static void nes6d_task(void *arg)
         return;
     }
     free(rom_data);
+    nes6d_load_battery();
     nes6d_log_checkpoint("core-init-after");
     nes6d_install_palette();
-    nes6d_bmp_vram0_original = bmp_vram_info[1].vram0;
-    nes6d_bmp_vram2_original = bmp_vram_info[1].vram2;
-    nes6d_bmp_flipped = 0;
     nes6d_config_buffer = 0;
     bmp_draw_to_idle(0);
     clrscr();
     nes6d_prepare_game_screen();
+    bmp_idle_copy(0, 1);
     menu_redraw_blocked = 1;
     nes6d_reset_input_queue();
     nes6d_raw_trace_count = 0;
@@ -799,6 +874,7 @@ static void nes6d_task(void *arg)
         options.audio_enabled, audio_started);
     nes6d_log(startup_line);
     nes6d_running = 1;
+    nes6d_keys_init();
     nes6d_log("NES6D emulator session started\n");
     nes6d_log_checkpoint("loop-enter");
     nes6d_profile.started_ms = (uint32_t)get_ms_clock();
@@ -847,16 +923,10 @@ static void nes6d_task(void *arg)
                 if (!NES6D_LEGACY_RENDER &&
                     nes6d_config_buffer == 1 && nes6d_frame_ready)
                     nes6d_copy_idle_to_real();
-                nes6d_draw_frame();
-                if (!NES6D_LEGACY_RENDER &&
-                    nes6d_config_buffer == 2)
-                {
-                    uint8_t *front = bmp_vram_info[1].vram0;
-                    uint8_t *back = bmp_vram_info[1].vram2;
-                    bmp_vram_info[1].vram0 = back;
-                    bmp_vram_info[1].vram2 = front;
-                    nes6d_bmp_flipped = !nes6d_bmp_flipped;
-                }
+                bmp_draw_to_idle(1);
+                BMP_LOCK(nes6d_draw_frame());
+                bmp_draw_to_idle(0);
+                BMP_LOCK(bmp_idle_copy(1, 0));
             )
             measured = (uint32_t)get_ms_clock() - measured;
             nes6d_profile_add(&nes6d_profile.display_total_ms,
@@ -923,11 +993,6 @@ static void nes6d_task(void *arg)
     nes6d_log(startup_line);
     nes6d_log_checkpoint("loop-leave");
     bmp_draw_to_idle(0);
-    if (nes6d_bmp_vram0_original)
-        bmp_vram_info[1].vram0 = nes6d_bmp_vram0_original;
-    if (nes6d_bmp_vram2_original)
-        bmp_vram_info[1].vram2 = nes6d_bmp_vram2_original;
-    nes6d_bmp_flipped = 0;
     nes6d_frame_ready = 0;
     nes6d_profile_dump();
     nes6d_release_all();
@@ -942,6 +1007,7 @@ static void nes6d_task(void *arg)
         nes6d_core_debug_dmc_length(), nes6d_core_debug_dmc_remaining(),
         nes6d_core_debug_dmc_output());
     nes6d_log(startup_line);
+    nes6d_save_battery();
     nes6d_core_shutdown();
     nes6d_reset_input_queue();
     nes6d_clear_screen();
@@ -1153,97 +1219,138 @@ static struct menu_entry nes6d_menu[] =
     }
 };
 
-/* Canon EOS 6D raw GUI event values (platform/6D.116/gui.h). */
-#define NES6D_PRESS_UP       0x2e
-#define NES6D_PRESS_UP_RIGHT 0x2f
-#define NES6D_PRESS_RIGHT    0x30
-#define NES6D_PRESS_DOWN_RIGHT 0x31
-#define NES6D_PRESS_DOWN     0x32
-#define NES6D_PRESS_LEFT     0x34
-#define NES6D_PRESS_UP_LEFT  0x35
-#define NES6D_PRESS_DOWN_LEFT 0x1c
-#define NES6D_UNPRESS_UDLR   0x36
-#define NES6D_PRESS_SET      0x04
-#define NES6D_RELEASE_SET    0x05
-#define NES6D_MENU           0x06
-#define NES6D_INFO           0x07
-#define NES6D_PLAY           0x0b
-#define NES6D_PRESS_ZOOM_IN  0x12
-#define NES6D_UNPRESS_ZOOM_IN 0x13
-#define NES6D_Q              0x1d
+static const struct gb_key_model *nes6d_keys;
+
+int nes6d_platform_audio_legacy_init(void)
+{
+    return nes6d_keys && nes6d_keys->audio_class == 1;
+}
+
+int nes6d_platform_display_class(void)
+{
+    return nes6d_keys ? nes6d_keys->display_class : 0;
+}
+
+int nes6d_platform_volume_max(void)
+{
+    int v = nes6d_keys ? nes6d_keys->asif_max_vol : 0;
+    return v > 0 ? v : 10;
+}
+
+static void nes6d_keys_init(void)
+{
+    unsigned int i;
+    for (i = 0; i < GB_KEY_MODEL_COUNT; i++)
+    {
+        if (is_camera(gb_key_models[i].model, "*"))
+        {
+            nes6d_keys = &gb_key_models[i];
+            return;
+        }
+    }
+    for (i = 0; i < GB_KEY_MODEL_COUNT; i++)
+    {
+        if (strcmp(gb_key_models[i].model, "6D") == 0)
+        {
+            nes6d_keys = &gb_key_models[i];
+            return;
+        }
+    }
+    nes6d_keys = &gb_key_models[0];
+}
 
 static unsigned int nes6d_keypress_raw(unsigned int context)
 {
     struct event *event = (struct event *)(uintptr_t)context;
     unsigned int key;
-    if (!nes6d_running || !event)
+    const struct gb_key_model *k = nes6d_keys;
+    if (!nes6d_running || !event || !k)
         return 1;
     nes6d_raw_trace_add(event);
     if (event->type != 0)
         return 1;
     key = event->param;
-    switch (key)
+    if (key == 0x54)
     {
-        case NES6D_PRESS_UP:
-            nes6d_set_directions(0x01);
-            return 0;
-        case NES6D_PRESS_DOWN:
-            nes6d_set_directions(0x02);
-            return 0;
-        case NES6D_PRESS_LEFT:
-            nes6d_set_directions(0x04);
-            return 0;
-        case NES6D_PRESS_RIGHT:
-            nes6d_set_directions(0x08);
-            return 0;
-        case NES6D_PRESS_UP_LEFT:
-            nes6d_set_directions(0x01 | 0x04);
-            return 0;
-        case NES6D_PRESS_UP_RIGHT:
-            nes6d_set_directions(0x01 | 0x08);
-            return 0;
-        case NES6D_PRESS_DOWN_LEFT:
-            nes6d_set_directions(0x02 | 0x04);
-            return 0;
-        case NES6D_PRESS_DOWN_RIGHT:
-            nes6d_set_directions(0x02 | 0x08);
-            return 0;
-        case NES6D_UNPRESS_UDLR:
-            nes6d_release_directions();
-            return 0;
-        case NES6D_PRESS_SET:
-            nes6d_queue_input(NES6D_BUTTON_A, 1);
-            return 0;
-        case NES6D_RELEASE_SET:
-            nes6d_queue_input(NES6D_BUTTON_A, 0);
-            return 0;
-        case NES6D_PLAY:
-            /* Do not let the short pulse release a B held on the magnify
-             * button. */
-            if (!nes6d_button_state[NES6D_BUTTON_B])
-                nes6d_pulse_input(NES6D_BUTTON_B, 140);
-            return 0;
-        case NES6D_PRESS_ZOOM_IN:
-            /* 6D has no dedicated B button; hold magnify for B (run/fire). */
-            nes6d_release_at[NES6D_BUTTON_B] = 0;
-            nes6d_queue_input(NES6D_BUTTON_B, 1);
-            return 0;
-        case NES6D_UNPRESS_ZOOM_IN:
-            nes6d_queue_input(NES6D_BUTTON_B, 0);
-            return 0;
-        case NES6D_INFO:
-            nes6d_pulse_input(NES6D_BUTTON_SELECT, 300);
-            return 0;
-        case NES6D_MENU:
-            nes6d_pulse_input(NES6D_BUTTON_START, 400);
-            return 0;
-        case NES6D_Q:
-            nes6d_stop_key = key;
-            nes6d_running = 0;
-            return 0;
-        default:
-            return 1;
+        nes6d_generic_set_pending = 1;
+        nes6d_generic_set_committed = 0;
+        nes6d_generic_set_ms = (uint32_t)get_ms_clock();
+        return 1;
     }
+    if (nes6d_generic_set_pending || nes6d_generic_set_committed)
+    {
+        uint32_t now = (uint32_t)get_ms_clock();
+        if (key == 0x05)
+        {
+            if (!nes6d_generic_set_committed)
+            {
+                /* tap: 0x54 immediately followed by UNPRESS_SET */
+                nes6d_button_state[NES6D_BUTTON_A] = 1;
+                nes6d_core_set_button(NES6D_BUTTON_A, 1);
+                nes6d_release_at[NES6D_BUTTON_A] = now + 80;
+            }
+            else
+            {
+                /* hold: release the A committed after the 0x54 prefix */
+                nes6d_button_state[NES6D_BUTTON_A] = 0;
+                nes6d_core_set_button(NES6D_BUTTON_A, 0);
+                nes6d_release_at[NES6D_BUTTON_A] = 0;
+            }
+            nes6d_generic_set_pending = 0;
+            nes6d_generic_set_committed = 0;
+            return 0;
+        }
+        /* any other key means 0x54 was just a prefix, not SET */
+        nes6d_generic_set_pending = 0;
+        nes6d_generic_set_committed = 0;
+    }
+    if (k->up && key == k->up) { nes6d_set_directions(0x01); return 0; }
+    if (k->down && key == k->down) { nes6d_set_directions(0x02); return 0; }
+    if (k->left && key == k->left) { nes6d_set_directions(0x04); return 0; }
+    if (k->right && key == k->right) { nes6d_set_directions(0x08); return 0; }
+    if (k->up_left && key == k->up_left) { nes6d_set_directions(0x01 | 0x04); return 0; }
+    if (k->up_right && key == k->up_right) { nes6d_set_directions(0x01 | 0x08); return 0; }
+    if (k->down_left && key == k->down_left) { nes6d_set_directions(0x02 | 0x04); return 0; }
+    if (k->down_right && key == k->down_right) { nes6d_set_directions(0x02 | 0x08); return 0; }
+    if (k->unpress_udlr && key == k->unpress_udlr) { nes6d_release_directions(); return 0; }
+    if (k->press_set && key == k->press_set)
+    {
+        uint32_t now = (uint32_t)get_ms_clock();
+        if (!nes6d_button_state[NES6D_BUTTON_A])
+        {
+            nes6d_button_state[NES6D_BUTTON_A] = 1;
+            nes6d_core_set_button(NES6D_BUTTON_A, 1);
+        }
+        nes6d_release_at[NES6D_BUTTON_A] = now + NES6D_A_AUTO_RELEASE_MS;
+        return 0;
+    }
+    if (k->release_set && key == k->release_set)
+    {
+        if (nes6d_button_state[NES6D_BUTTON_A])
+        {
+            uint32_t now = (uint32_t)get_ms_clock();
+            if (!nes6d_release_at[NES6D_BUTTON_A])
+                nes6d_release_at[NES6D_BUTTON_A] = now + 80;
+        }
+        return 0;
+    }
+    if (k->play && key == k->play)
+    {
+        if (!nes6d_button_state[NES6D_BUTTON_B])
+            nes6d_pulse_input(NES6D_BUTTON_B, 140);
+        return 0;
+    }
+    if (k->zoom_in && key == k->zoom_in)
+    {
+        nes6d_release_at[NES6D_BUTTON_B] = 0;
+        nes6d_queue_input(NES6D_BUTTON_B, 1);
+        return 0;
+    }
+    if (k->zoom_out && key == k->zoom_out) { nes6d_queue_input(NES6D_BUTTON_B, 0); return 0; }
+    if (k->info && key == k->info) { nes6d_pulse_input(NES6D_BUTTON_SELECT, 300); return 0; }
+    if (k->menu && key == k->menu) { nes6d_pulse_input(NES6D_BUTTON_START, 400); return 0; }
+    if (k->q && key == k->q) { nes6d_stop_key = key; nes6d_running = 0; return 0; }
+    return 1;
 }
 
 static unsigned int nes6d_vsync_cbr(unsigned int context)
@@ -1255,6 +1362,7 @@ static unsigned int nes6d_vsync_cbr(unsigned int context)
 
 static unsigned int nes6d_init(void)
 {
+    nes6d_keys_init();
     nes6d_module_alive = 1;
     nes6d_running = 0;
     nes6d_task_active = 0;
@@ -1272,6 +1380,7 @@ static unsigned int nes6d_deinit(void)
     msleep(100);
     nes6d_release_all();
     nes6d_reset_input_queue();
+    nes6d_save_battery();
     nes6d_core_shutdown();
     nes6d_clear_screen();
     nes6d_restore_palette();

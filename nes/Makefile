@@ -48,5 +48,13 @@ $(BUILD_DIR)/$(MODULE_NAME).mo: $(MODULE_OBJS)
 	$(STRIP) --strip-debug --strip-unneeded --discard-all --discard-locals $@.tmp
 	$(MV) $@.tmp $@
 
+
+ifdef NES6D_NO_AUDIO
+CFLAGS += -DNES6D_NO_AUDIO
+endif
+ifdef NES6D_NO_PALETTE
+CFLAGS += -DNES6D_NO_PALETTE
+endif
+
 .DEFAULT_GOAL := $(BUILD_DIR)/module_complete
 

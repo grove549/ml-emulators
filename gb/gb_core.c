@@ -208,8 +208,8 @@ static void audio_push(int16_t sample)
     ring_write = next;
 }
 
-int gb550d_core_init(const uint8_t *data, unsigned int size,
-                     const struct gb550d_core_options *options)
+int gb6d_core_init(const uint8_t *data, unsigned int size,
+                     const struct gb6d_core_options *options)
 {
     size_t padded;
     enum gb_init_error_e result;
@@ -275,26 +275,26 @@ int gb550d_core_init(const uint8_t *data, unsigned int size,
     return 0;
 }
 
-void gb550d_core_set_frameskip(int enabled)
+void gb6d_core_set_frameskip(int enabled)
 {
     if (gb)
         gb->direct.frame_skip = enabled ? true : false;
 }
 
-void gb550d_core_set_button(enum gb550d_button button, int pressed)
+void gb6d_core_set_button(enum gb6d_button button, int pressed)
 {    static uint8_t buttons;
     uint8_t mask;
 
     switch (button)
     {
-        case GB550D_BUTTON_A: mask = JOYPAD_A; break;
-        case GB550D_BUTTON_B: mask = JOYPAD_B; break;
-        case GB550D_BUTTON_SELECT: mask = JOYPAD_SELECT; break;
-        case GB550D_BUTTON_START: mask = JOYPAD_START; break;
-        case GB550D_BUTTON_RIGHT: mask = JOYPAD_RIGHT; break;
-        case GB550D_BUTTON_LEFT: mask = JOYPAD_LEFT; break;
-        case GB550D_BUTTON_UP: mask = JOYPAD_UP; break;
-        case GB550D_BUTTON_DOWN: mask = JOYPAD_DOWN; break;
+        case GB6D_BUTTON_A: mask = JOYPAD_A; break;
+        case GB6D_BUTTON_B: mask = JOYPAD_B; break;
+        case GB6D_BUTTON_SELECT: mask = JOYPAD_SELECT; break;
+        case GB6D_BUTTON_START: mask = JOYPAD_START; break;
+        case GB6D_BUTTON_RIGHT: mask = JOYPAD_RIGHT; break;
+        case GB6D_BUTTON_LEFT: mask = JOYPAD_LEFT; break;
+        case GB6D_BUTTON_UP: mask = JOYPAD_UP; break;
+        case GB6D_BUTTON_DOWN: mask = JOYPAD_DOWN; break;
         default: return;
     }
     if (pressed)
@@ -305,7 +305,12 @@ void gb550d_core_set_button(enum gb550d_button button, int pressed)
         gb->direct.joypad = (uint8_t)~buttons;
 }
 
-void gb550d_core_run_frame(void)
+unsigned int gb6d_core_debug_joypad(void)
+{
+    return gb ? gb->direct.joypad : 0;
+}
+
+void gb6d_core_run_frame(void)
 {
     int i;
 
@@ -327,12 +332,12 @@ void gb550d_core_run_frame(void)
     }
 }
 
-const uint8_t *gb550d_core_framebuffer(void)
+const uint8_t *gb6d_core_framebuffer(void)
 {
     return framebuffer;
 }
 
-void gb550d_core_render_audio(int16_t *samples, unsigned int count)
+void gb6d_core_render_audio(int16_t *samples, unsigned int count)
 {
     unsigned int i;
     for (i = 0; i < count; i++)
@@ -350,32 +355,47 @@ void gb550d_core_render_audio(int16_t *samples, unsigned int count)
     }
 }
 
-const char *gb550d_core_error(void)
+const char *gb6d_core_error(void)
 {
     return error_text;
 }
 
-unsigned int gb550d_core_frame_count(void)
+unsigned int gb6d_core_frame_count(void)
 {
     return frame_count;
 }
 
-int gb550d_core_is_cgb(void)
+uint8_t *gb6d_core_cart_ram(void)
+{
+    return cart_ram;
+}
+
+unsigned int gb6d_core_cart_ram_size(void)
+{
+    return GB_CART_RAM_SIZE;
+}
+
+int gb6d_core_battery_present(void)
+{
+    return rom_data && rom_size > 0x14a && rom_data[0x149] != 0;
+}
+
+int gb6d_core_is_cgb(void)
 {
     return is_cgb;
 }
 
-unsigned int gb550d_core_audio_underruns(void)
+unsigned int gb6d_core_audio_underruns(void)
 {
     return audio_underruns;
 }
 
-unsigned int gb550d_core_audio_overflows(void)
+unsigned int gb6d_core_audio_overflows(void)
 {
     return audio_overflows;
 }
 
-void gb550d_core_shutdown(void)
+void gb6d_core_shutdown(void)
 {
     if (gb)
     {
@@ -392,4 +412,5 @@ void gb550d_core_shutdown(void)
     audio_clear();
     error_text = NULL;
 }
+
 
